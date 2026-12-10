@@ -1,13 +1,17 @@
 package Modelo;
 
 import ar.edu.unlu.rmimvc.observer.IObservableRemoto;
+import ar.edu.unlu.rmimvc.observer.IObservadorRemoto;
 
 import java.rmi.RemoteException;
 import java.util.List;
 
 public interface IJuego extends IObservableRemoto {
-    /** Entra a la sala; en una partida guardada, vuelve a ocupar el lugar del mismo nombre. */
-    void agregarJugador(String nombre) throws RemoteException;
+    /** Entra a la sala; en una partida empezada, vuelve a ocupar el lugar del mismo nombre. */
+    void agregarJugador(String nombre, IObservadorRemoto observador) throws RemoteException;
+
+    /** Avisa que el jugador se va. Si el cliente muere sin avisar, el servidor lo detecta solo. */
+    void desconectar(String nombre) throws RemoteException;
 
     /** @return true si la jugada fue válida. */
     boolean jugarCarta(String nombre, int indice, boolean dijoJodete) throws RemoteException;

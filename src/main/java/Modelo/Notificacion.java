@@ -1,7 +1,6 @@
 package Modelo;
 
 import java.io.Serializable;
-import java.util.List;
 import java.util.Map;
 
 /** Foto del estado del juego que el modelo envía a los observadores con cada evento. */
@@ -16,6 +15,8 @@ public class Notificacion implements Serializable {
     private final boolean juegoTerminado;
     private final boolean sentidoHorario;
     private final boolean puedeContinuar;
+    private final boolean pausada;
+    private final boolean enCurso;
     private final String ganador;
     private final String jugadorAfectado;
     private final int cantidadAfectada;
@@ -26,11 +27,13 @@ public class Notificacion implements Serializable {
         this.evento = evento;
         this.cartaSuperior = juego.getCartaSuperior();
         this.paloActivo = juego.getPaloActivo();
-        this.jugadorActual = juego.getJugadorActual().getNombre();
+        this.jugadorActual = juego.getNombreJugadorActual(); // puede ser null en la sala de espera vacía
         this.esperandoPalo = juego.isEsperandoPalo();
         this.juegoTerminado = juego.isJuegoTerminado();
         this.sentidoHorario = juego.isSentidoHorario();
         this.puedeContinuar = juego.puedeContinuar();
+        this.pausada = juego.isPausada();
+        this.enCurso = juego.isEnCurso();
         this.ganador = juego.getGanador() == null ? null : juego.getGanador().getNombre();
         this.jugadorAfectado = juego.getJugadorAfectado() == null ? null : juego.getJugadorAfectado().getNombre();
         this.cantidadAfectada = juego.getCantidadAfectada();
@@ -46,10 +49,11 @@ public class Notificacion implements Serializable {
     public boolean isJuegoTerminado() { return juegoTerminado; }
     public boolean isSentidoHorario() { return sentidoHorario; }
     public boolean isPuedeContinuar() { return puedeContinuar; }
+    public boolean isPausada() { return pausada; }
+    public boolean isEnCurso() { return enCurso; }
     public String getGanador() { return ganador; }
     public String getJugadorAfectado() { return jugadorAfectado; }
     public int getCantidadAfectada() { return cantidadAfectada; }
     public int getCantidadEsperada() { return cantidadEsperada; }
     public Map<String, Integer> getCartasPorJugador() { return cartasPorJugador; }
-
 }

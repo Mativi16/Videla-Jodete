@@ -1,6 +1,7 @@
 package Modelo;
 
 import Persistencia.Repositorio;
+import ar.edu.unlu.rmimvc.observer.IObservadorRemoto;
 import ar.edu.unlu.rmimvc.observer.ObservableRemoto;
 
 import java.io.IOException;
@@ -13,12 +14,22 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
 
 public class Juego extends ObservableRemoto implements IJuego, Serializable {
     private static final long serialVersionUID = 1L;
     private static final int CARTAS_INICIALES = 5;
     private static final int CARTAS_DE_PENALIZACION = 2;
     private static final int MINIMO_PARA_CONTINUAR = 3;
+    private static final int SEGUNDOS_ENTRE_CONTROLES = 2;
+    private static final String LATIDO = "LATIDO";
+    private static final Logger LOG = Logger.getLogger(Juego.class.getName());
 
     private final int cantidadEsperada;
     private final List<Jugador> participantes = new ArrayList<>();
@@ -41,12 +52,15 @@ public class Juego extends ObservableRemoto implements IJuego, Serializable {
     // Lo que NO se guarda en el archivo: se vuelve a crear al cargar la partida.
     private transient Repositorio repositorio;
     private transient Ranking ranking;
-    private transient Set<String> conectados = nuevoConjuntoDeNombres();
-    private transient boolean guardada;
+    private transient Set<String> conectados;
+    private transient Map<String, IObservadorRemoto> observadoresPorNombre;
+    private transient ScheduledExecutorService vigilante;
+    private transient boolean pausada;
     private transient boolean cerrada;
 
     public Juego(int cantidadEsperada, Repositorio repositorio) throws RemoteException {
         this.cantidadEsperada = cantidadEsperada;
+        inicializarTransitorios();
         restaurar(repositorio);
     }
 
@@ -54,41 +68,57 @@ public class Juego extends ObservableRemoto implements IJuego, Serializable {
     public void restaurar(Repositorio repositorio) {
         this.repositorio = repositorio;
         this.ranking = repositorio.cargarRanking();
+        iniciarVigilancia();
     }
 
-    private static Set<String> nuevoConjuntoDeNombres() {
-        return new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+    private void inicializarTransitorios() {
+        conectados = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        observadoresPorNombre = new ConcurrentHashMap<>();
     }
 
     private void readObject(ObjectInputStream in) throws IOException, ClassNotFoundException {
         in.defaultReadObject();
-        conectados = nuevoConjuntoDeNombres(); // al cargar, nadie está conectado todavía
+        inicializarTransitorios();
+        pausada = true; // al cargar, la partida espera a que se reconecten todos los jugadores
     }
 
-    // ============================ OPERACIONES REMOTAS ============================
-    // Las que modifican el estado son synchronized: RMI atiende cada llamada en un hilo distinto.
+    // ============================ OBSERVADORES ============================
+    // La lista de la librería no está sincronizada: se protege con el mismo candado del modelo.
+
+    @Override
+    public synchronized void agregarObservador(IObservadorRemoto o) throws RemoteException {
+        super.agregarObservador(o);
+    }
+
+    @Override
+    public synchronized void removerObservador(IObservadorRemoto o) throws RemoteException {
+        super.removerObservador(o);
+    }
+
+    // ============================ CONEXIONES ============================
+    // Las operaciones que modifican el estado son synchronized: RMI atiende cada llamada en un hilo distinto.
     // Las consultas NO lo son: así un cliente puede consultar mientras el modelo lo está notificando.
 
     @Override
-    public synchronized void agregarJugador(String nombre) {
+    public synchronized void agregarJugador(String nombre, IObservadorRemoto observador) {
         String limpio = (nombre == null) ? "" : nombre.trim();
         if (limpio.isEmpty()) {
-            throw new IllegalArgumentException("El nombre no puede estar vacío.");
+            throw rechazar(observador, new IllegalArgumentException("El nombre no puede estar vacío."));
         }
         if (enCurso) {
-            reconectar(limpio);
+            reconectar(limpio, observador);
             return;
         }
         for (Jugador j : participantes) {
             if (j.getNombre().equalsIgnoreCase(limpio)) {
-                throw new IllegalArgumentException("Ya hay un jugador con ese nombre.");
+                throw rechazar(observador, new IllegalArgumentException("Ya hay un jugador con ese nombre."));
             }
         }
 
         Jugador nuevo = new Jugador(limpio);
         participantes.add(nuevo);
         jugadores.add(nuevo);
-        conectados.add(nuevo.getNombre());
+        registrarConexion(nuevo, observador);
         registrarAfectado(nuevo, conectados.size()); // el Narrador lo usa para anunciar quién entró
         notificar(Evento.JUGADOR_CONECTADO);
 
@@ -98,23 +128,124 @@ public class Juego extends ObservableRemoto implements IJuego, Serializable {
     }
 
     /** En una partida ya empezada solo pueden volver los jugadores que estaban en ella. */
-    private void reconectar(String nombre) {
+    private void reconectar(String nombre, IObservadorRemoto observador) {
         Jugador jugador = buscarParticipante(nombre);
         if (jugador == null) {
-            throw new IllegalStateException("La partida ya comenzó y no hay ningún jugador con ese nombre. "
-                    + "Para retomar una partida guardada, usá el mismo nombre con el que jugabas.");
+            throw rechazar(observador, new IllegalStateException(
+                    "La partida ya comenzó y no hay ningún jugador con ese nombre. "
+                            + "Para retomar una partida, usá el mismo nombre con el que jugabas."));
         }
         if (conectados.contains(jugador.getNombre())) {
-            throw new IllegalArgumentException("Ese jugador ya está conectado.");
+            throw rechazar(observador, new IllegalArgumentException("Ese jugador ya está conectado."));
         }
-        conectados.add(jugador.getNombre());
+        registrarConexion(jugador, observador);
         registrarAfectado(jugador, conectados.size());
         notificar(Evento.JUGADOR_CONECTADO);
 
-        if (conectados.size() == participantes.size()) {
+        if (pausada && todosConectados()) {
+            pausada = false;
             notificar(Evento.PARTIDA_REANUDADA);
         }
     }
+
+    @Override
+    public synchronized void desconectar(String nombre) {
+        Jugador jugador = buscarParticipante(nombre);
+        if (jugador == null || !conectados.remove(jugador.getNombre())) {
+            return; // no estaba conectado, o ya se lo dio de baja
+        }
+        olvidarObservador(jugador.getNombre());
+        registrarAfectado(jugador, 0); // el Narrador lo usa para anunciar quién se fue
+
+        if (!enCurso) {                                     // sala de espera: el lugar queda libre
+            participantes.remove(jugador);
+            jugadores.remove(jugador);
+        } else if (juegoTerminado) {                        // ya no hay quién decida cómo seguir
+            cerrada = true;
+        } else if (jugadores.contains(jugador) && !pausada) {
+            pausarPorDesconexion();
+        }
+        notificar(Evento.JUGADOR_DESCONECTADO);
+    }
+
+    /** La partida se congela y se guarda sola, para retomarla cuando el jugador vuelva. */
+    private void pausarPorDesconexion() {
+        pausada = true;
+        if (esperandoPalo) {                                // una partida con elección pendiente no se puede guardar
+            esperandoPalo = false;                          // se cancela y se conserva el palo vigente
+            cerrarTurno();
+        }
+        if (puedeGuardarse()) {
+            try {
+                repositorio.guardarPartida(this);
+            } catch (IllegalStateException e) {
+                LOG.log(Level.WARNING, "No se pudo guardar la partida al pausarla", e);
+            }
+        }
+    }
+
+    private void registrarConexion(Jugador jugador, IObservadorRemoto observador) {
+        conectados.add(jugador.getNombre());
+        observadoresPorNombre.put(jugador.getNombre(), observador);
+    }
+
+    /** Saca al observador de la lista de la librería: si queda uno caído, rompe las notificaciones. */
+    private void olvidarObservador(String nombre) {
+        IObservadorRemoto observador = observadoresPorNombre.remove(nombre);
+        quitarDeLaLista(observador);
+    }
+
+    private void quitarDeLaLista(IObservadorRemoto observador) {
+        if (observador == null) return;
+        try {
+            removerObservador(observador);
+        } catch (Exception e) {
+            LOG.warning("No se pudo quitar un observador: " + e);
+        }
+    }
+
+    /** Un cliente cuya conexión se rechaza no puede quedar en la lista de observadores. */
+    private RuntimeException rechazar(IObservadorRemoto observador, RuntimeException motivo) {
+        quitarDeLaLista(observador);
+        return motivo;
+    }
+
+    private boolean todosConectados() {
+        for (Jugador j : jugadores) {
+            if (!conectados.contains(j.getNombre())) return false;
+        }
+        return true;
+    }
+
+    // ============================ VIGILANCIA ============================
+
+    private void iniciarVigilancia() {
+        if (vigilante != null) return;
+        vigilante = Executors.newSingleThreadScheduledExecutor(tarea -> {
+            Thread hilo = new Thread(tarea, "vigilante-de-conexiones");
+            hilo.setDaemon(true);
+            return hilo;
+        });
+        vigilante.scheduleWithFixedDelay(this::verificarConexiones,
+                SEGUNDOS_ENTRE_CONTROLES, SEGUNDOS_ENTRE_CONTROLES, TimeUnit.SECONDS);
+    }
+
+    /** Le manda un latido a cada cliente; el que no responde se da de baja. */
+    private void verificarConexiones() {
+        try {
+            for (Map.Entry<String, IObservadorRemoto> e : new ArrayList<>(observadoresPorNombre.entrySet())) {
+                try {
+                    e.getValue().actualizar(this, LATIDO);
+                } catch (Exception caido) {
+                    desconectar(e.getKey());
+                }
+            }
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "Error en la vigilancia de conexiones", e); // no debe cortar la tarea periódica
+        }
+    }
+
+    // ============================ JUGADAS ============================
 
     @Override
     public synchronized boolean jugarCarta(String nombre, int indice, boolean dijoJodete) {
@@ -140,7 +271,7 @@ public class Juego extends ObservableRemoto implements IJuego, Serializable {
     @Override
     public synchronized void elegirPalo(String nombre, Palo palo) {
         Jugador jugador = buscarJugador(nombre);
-        if (jugador == null || jugador != getJugadorActual() || !esperandoPalo) return;
+        if (jugador == null || pausada || jugador != getJugadorActual() || !esperandoPalo) return;
         if (palo == null || palo == Palo.COMODIN) return;
         paloActivo = palo;
         esperandoPalo = false;
@@ -161,17 +292,17 @@ public class Juego extends ObservableRemoto implements IJuego, Serializable {
 
     // ============================ GUARDAR ============================
 
-    @Override
+    @@Override
     public synchronized boolean guardarPartida(String nombre) {
         Jugador jugador = buscarParticipante(nombre);
-        if (jugador == null || !enCurso || guardada || !puedeGuardarse()) return false;
+        if (jugador == null || !enCurso || pausada || !puedeGuardarse()) return false;
         try {
             repositorio.guardarPartida(this);
         } catch (IllegalStateException e) {
-            System.err.println("No se pudo guardar la partida: " + e.getMessage() + " / " + e.getCause());
+            LOG.log(Level.WARNING, "No se pudo guardar la partida", e);
             return false;
         }
-        guardada = true; // desde ahora la partida queda congelada
+        pausada = true; // desde ahora la partida queda congelada
         registrarAfectado(jugador, 0); // el Narrador lo usa para anunciar quién guardó
         notificar(Evento.PARTIDA_GUARDADA);
         return true;
@@ -228,7 +359,7 @@ public class Juego extends ObservableRemoto implements IJuego, Serializable {
     }
 
     private boolean puedeActuar(Jugador jugador) {
-        return enCurso && !guardada && !juegoTerminado && !esperandoPalo && jugador == getJugadorActual();
+        return enCurso && !pausada && !juegoTerminado && !esperandoPalo && jugador == getJugadorActual();
     }
 
     private void penalizarJugador(Jugador jugador) {
@@ -243,7 +374,7 @@ public class Juego extends ObservableRemoto implements IJuego, Serializable {
             repositorio.guardarRanking(ranking);
             repositorio.borrarPartida(); // una partida terminada ya no se puede retomar
         } catch (IllegalStateException e) {
-            System.err.println("No se pudo actualizar el ranking: " + e.getMessage());
+            LOG.log(Level.WARNING, "No se pudo actualizar el ranking", e);
         }
     }
 
@@ -370,7 +501,7 @@ public class Juego extends ObservableRemoto implements IJuego, Serializable {
     /** Busca entre los que siguen en la ronda. */
     private Jugador buscarJugador(String nombre) {
         for (Jugador j : jugadores) {
-            if (j.getNombre().equals(nombre)) return j;
+            if (j.getNombre().equalsIgnoreCase(nombre)) return j;
         }
         return null;
     }
@@ -388,6 +519,8 @@ public class Juego extends ObservableRemoto implements IJuego, Serializable {
     public boolean isSentidoHorario() { return sentidoHorario; }
     public boolean isJuegoTerminado() { return juegoTerminado; }
     public boolean isEsperandoPalo() { return esperandoPalo; }
+    public boolean isPausada() { return pausada; }
+    public boolean isEnCurso() { return enCurso; }
     public boolean puedeGuardarse() { return !juegoTerminado && !esperandoPalo; } // lo usa Repositorio
     public Palo getPaloActivo() { return paloActivo; }
     public Carta getCartaSuperior() { return pila.verUltimaCarta(); }
@@ -396,6 +529,11 @@ public class Juego extends ObservableRemoto implements IJuego, Serializable {
     public int getCantidadAfectada() { return cantidadAfectada; }
     public int getCantidadEsperada() { return cantidadEsperada; }
     public Jugador getJugadorActual() { return jugadores.get(indiceJugadorActual); }
+
+    /** @return el nombre, o null si todavía no hay jugadores (sala de espera vacía). */
+    public String getNombreJugadorActual() {
+        return jugadores.isEmpty() ? null : jugadores.get(indiceJugadorActual).getNombre();
+    }
 
     public Jugador getSiguienteJugador() {
         int paso = sentidoHorario ? 1 : -1;
@@ -425,8 +563,11 @@ public class Juego extends ObservableRemoto implements IJuego, Serializable {
         try {
             notificarObservadores(new Notificacion(evento, this));
         } catch (Exception e) {
-            System.err.println("No se pudo notificar a un observador (" + evento + "):");
-            e.printStackTrace();
+            // Lo más probable es un cliente caído: la librería corta el envío al primero que falla.
+            LOG.warning("No se pudo notificar el evento " + evento + ": " + e);
+            if (vigilante != null) {
+                vigilante.execute(this::verificarConexiones); // se busca y da de baja al caído enseguida
+            }
         }
     }
 }

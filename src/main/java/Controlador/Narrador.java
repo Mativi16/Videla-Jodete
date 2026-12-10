@@ -11,9 +11,9 @@ public class Narrador {
     private static final Set<Evento> AVISOS = EnumSet.of(
             Evento.CARTAS_ROBADAS, Evento.CAMBIO_PALO, Evento.PALO_ELEGIDO,
             Evento.CAMBIO_SENTIDO, Evento.REPETIR_TURNO, Evento.SALTEAR_JUGADOR,
-            Evento.PENALIZACION);
+            Evento.PENALIZACION, Evento.JUGADOR_DESCONECTADO);
 
-    /** Los avisos son los eventos de cartas con efecto, que merecen destacarse. */
+    /** Los avisos son los eventos de cartas con efecto y las desconexiones, que merecen destacarse. */
     public boolean esAviso(Evento evento) {
         return AVISOS.contains(evento);
     }
@@ -24,15 +24,19 @@ public class Narrador {
 
         switch (n.getEvento()) {
             case JUGADOR_CONECTADO:
-            return n.getJugadorAfectado() + " se conectó ("
-                    + n.getCantidadAfectada() + "/" + n.getCantidadEsperada() + ").";
+                return n.getJugadorAfectado() + " se conectó ("
+                        + n.getCantidadAfectada() + "/" + n.getCantidadEsperada() + ").";
+            case JUGADOR_DESCONECTADO:
+                return describirDesconexion(n);
+            case INICIO_PARTIDA:
+                return "¡Comienza la partida! Empieza " + actual + ".";
             case PARTIDA_REANUDADA:
                 return "▶ Se retoma la partida. Turno de " + actual + ".";
             case PARTIDA_GUARDADA:
-                return  n.getJugadorAfectado() + " guardó la partida. Para retomarla, el servidor la carga "
+                return "💾 " + n.getJugadorAfectado() + " guardó la partida. Para retomarla, el servidor la carga "
                         + "y los jugadores se reconectan con el mismo nombre. Ya podés cerrar la ventana.";
-            case INICIO_PARTIDA:
-                return "¡Comienza la partida! Empieza " + actual + ".";
+            case PARTIDA_CERRADA:
+                return "🏁 " + n.getGanador() + " terminó la partida. ¡Gracias por jugar! Ya podés cerrar la ventana.";
             case CARTA_JUGADA:
                 return actual + " jugó " + n.getCartaSuperior() + ".";
             case CARTA_TOMADA:
@@ -57,11 +61,25 @@ public class Narrador {
                 return "Turno de " + actual + ".";
             case JUEGO_TERMINADO:
                 return "🏆 ¡Ganó " + n.getGanador() + "!";
-            case PARTIDA_CERRADA:
-                return  n.getGanador() + " terminó la partida. ¡Gracias por jugar! Ya podés cerrar la ventana.";
             default:
                 return null;
         }
+    }
+
+    private String describirDesconexion(Notificacion n) {
+        String quien = n.getJugadorAfectado();
+        if (n.isJuegoTerminado()) {
+            return "⚠ " + quien + " se desconectó. La partida terminó: ya podés cerrar la ventana.";
+        }
+        if (!n.isEnCurso()) {
+            return quien + " salió de la sala (" + n.getCartasPorJugador().size()
+                    + "/" + n.getCantidadEsperada() + ").";
+        }
+        if (n.isPausada()) {
+            return "⏸ " + quien + " se desconectó. La partida quedó en pausa: se retoma cuando "
+                    + "vuelva a conectarse con el mismo nombre.";
+        }
+        return quien + " se desconectó.";
     }
 
     private String describirCambioDeSentido(Notificacion n, String actual) {
