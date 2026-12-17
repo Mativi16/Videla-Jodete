@@ -17,12 +17,6 @@ public class Jugador implements Serializable {
     public void agregarCarta(Carta unaCarta) {
         mano.add(unaCarta);
     }
-    public Carta jugarCarta(int indice) {
-        if (indice >= 0 && indice < mano.size()) {
-            return mano.remove(indice);
-        }
-        return null;
-    }
     public List<Carta> getMano() {
         return mano;
     }

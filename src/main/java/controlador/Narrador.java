@@ -31,12 +31,12 @@ public class Narrador {
             case INICIO_PARTIDA:
                 return "¡Comienza la partida! Empieza " + actual + ".";
             case PARTIDA_REANUDADA:
-                return "▶ Se retoma la partida. Turno de " + actual + ".";
+                return "Se retoma la partida. Turno de " + actual + ".";
             case PARTIDA_GUARDADA:
-                return "💾 " + n.getJugadorAfectado() + " guardó la partida. Para retomarla, el servidor la carga "
+                return n.getJugadorAfectado() + " guardó la partida. Para retomarla, el servidor la carga "
                         + "y los jugadores se reconectan con el mismo nombre. Ya podés cerrar la ventana.";
             case PARTIDA_CERRADA:
-                return "🏁 " + n.getGanador() + " terminó la partida. ¡Gracias por jugar! Ya podés cerrar la ventana.";
+                return n.getGanador() + " terminó la partida. ¡Gracias por jugar! Ya podés cerrar la ventana.";
             case CARTA_JUGADA:
                 return actual + " jugó " + n.getCartaSuperior() + ".";
             case CARTA_TOMADA:
@@ -60,7 +60,7 @@ public class Narrador {
             case AVANCE_TURNO:
                 return "Turno de " + actual + ".";
             case JUEGO_TERMINADO:
-                return "🏆 ¡Ganó " + n.getGanador() + "!";
+                return "¡GANÓ " + n.getGanador().toUpperCase() + "!";
             default:
                 return null;
         }
@@ -69,21 +69,21 @@ public class Narrador {
     private String describirDesconexion(Notificacion n) {
         String quien = n.getJugadorAfectado();
         if (n.isJuegoTerminado()) {
-            return "⚠ " + quien + " se desconectó. La partida terminó: ya podés cerrar la ventana.";
+            return quien + " se desconectó. La partida terminó: ya podés cerrar la ventana.";
         }
         if (!n.isEnCurso()) {
             return quien + " salió de la sala (" + n.getCartasPorJugador().size()
                     + "/" + n.getCantidadEsperada() + ").";
         }
         if (n.isPausada()) {
-            return "⏸ " + quien + " se desconectó. La partida quedó en pausa: se retoma cuando "
+            return quien + " se desconectó. La partida quedó en pausa: se retoma cuando "
                     + "vuelva a conectarse con el mismo nombre.";
         }
         return quien + " se desconectó.";
     }
 
     private String describirCambioDeSentido(Notificacion n, String actual) {
-        String sentido = n.isSentidoHorario() ? "horario ➡️" : "anti-horario ⬅️";
+        String sentido = n.isSentidoHorario() ? "horario" : "antihorario";
         String texto = "¡Cambio de sentido! Ahora el juego va en sentido " + sentido + ".";
         if (n.getCartasPorJugador().size() == 2) {
             texto += " " + actual + " juega de nuevo.";

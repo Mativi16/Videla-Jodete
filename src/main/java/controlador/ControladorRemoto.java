@@ -9,22 +9,35 @@ import modelo.Ranking;
 import modelo.Reglas;
 import vista.IVista;
 import vista.OpcionFin;
+import vista.VistaConsola;
+import vista.VistaGrafica;
+import javafx.application.Platform;
 import ar.edu.unlu.rmimvc.cliente.IControladorRemoto;
 import ar.edu.unlu.rmimvc.observer.IObservableRemoto;
 
 import java.rmi.RemoteException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
-public abstract class ControladorRemoto implements IControladorRemoto {
+/** Controlador único: sirve tanto a la vista gráfica como a la de consola. */
+public class ControladorRemoto implements IControladorRemoto {
     private static final int SEGUNDOS_ENTRE_CONTROLES = 3;
 
-    protected final IVista vista;
-    protected final String nombre;
+    private static final Logger LOG = Logger.getLogger(ControladorRemoto.class.getName());
+    private static final String SEPARADOR = "\n-------------------------------------------";
+
+    private final IVista vista;
+    private final VistaGrafica grafica;   // solo una de las dos vistas específicas está presente
+    private final VistaConsola consola;
+    private final String nombre;
+    private final ExecutorService entrada = Executors.newSingleThreadExecutor(); // la consola bloquea esperando al usuario
     private final Reglas reglas = new Reglas();
     private final Narrador narrador = new Narrador();
     private final AtomicBoolean conexionPerdida = new AtomicBoolean(false);
@@ -33,8 +46,20 @@ public abstract class ControladorRemoto implements IControladorRemoto {
     private volatile Notificacion ultima;
     private volatile List<Carta> mano = new ArrayList<>();
 
-    protected ControladorRemoto(IVista vista, String nombre) {
+    public ControladorRemoto(VistaGrafica vista, String nombre) {
         this.vista = vista;
+        this.grafica = vista;
+        this.consola = null;
+        this.nombre = nombre;
+        vista.setAlElegirCarta(this::jugarCarta);
+        vista.setAlRobar(this::robar);
+        vista.setAlGuardar(this::guardar);
+    }
+
+    public ControladorRemoto(VistaConsola vista, String nombre) {
+        this.vista = vista;
+        this.grafica = null;
+        this.consola = vista;
         this.nombre = nombre;
     }
 
@@ -83,15 +108,6 @@ public abstract class ControladorRemoto implements IControladorRemoto {
         }
     }
 
-    protected boolean sinConexion() {
-        return conexionPerdida.get();
-    }
-
-    protected boolean estaPausada() {
-        Notificacion n = ultima;
-        return n != null && n.isPausada();
-    }
-
     // ============================ NOTIFICACIONES DEL MODELO ============================
 
     @Override
@@ -99,7 +115,7 @@ public abstract class ControladorRemoto implements IControladorRemoto {
         try {
             procesar(arg);
         } catch (RuntimeException e) {
-            e.printStackTrace(); // temporal: para ver dónde falla
+            LOG.log(Level.WARNING, "Error al procesar una notificación", e);
         }
     }
 
@@ -143,21 +159,21 @@ public abstract class ControladorRemoto implements IControladorRemoto {
         }
     }
 
-    protected List<Carta> getMano() {
+    private List<Carta> getMano() {
         return mano;
     }
 
     // ============================ ACCIONES DEL JUGADOR ============================
 
     /** @return true si el modelo aceptó la jugada. */
-    protected boolean jugarCarta(int indice) {
+    private boolean jugarCarta(int indice) {
         Notificacion n = ultima;
         List<Carta> actual = mano;
         if (!puedeActuarAhora(n)) return false;
 
         if (indice < 0 || indice >= actual.size()
                 || !reglas.puedeJugar(actual.get(indice), n.getCartaSuperior(), n.getPaloActivo())) {
-            vista.mostrarMensaje("❌ Esa carta no se puede jugar.");
+            vista.mostrarMensaje("Error: esa carta no se puede jugar.");
             return false;
         }
         // Si después de jugar queda una sola carta, hay que cantar JODETE
@@ -170,7 +186,7 @@ public abstract class ControladorRemoto implements IControladorRemoto {
         }
     }
 
-    protected void robar() {
+    private void robar() {
         if (!puedeActuarAhora(ultima)) return;
         try {
             modelo.robarYPasar(nombre);
@@ -179,7 +195,7 @@ public abstract class ControladorRemoto implements IControladorRemoto {
         }
     }
 
-    protected void elegirPalo(Palo palo) {
+    private void elegirPalo(Palo palo) {
         try {
             modelo.elegirPalo(nombre, palo);
         } catch (RemoteException e) {
@@ -188,11 +204,11 @@ public abstract class ControladorRemoto implements IControladorRemoto {
     }
 
     /** @return true si el servidor guardó la partida. */
-    protected boolean guardar() {
+    private boolean guardar() {
         try {
             boolean guardada = modelo.guardarPartida(nombre);
             if (!guardada) {
-                vista.mostrarMensaje("❌ La partida no se puede guardar en este momento.");
+                vista.mostrarMensaje("Error: la partida no se puede guardar en este momento.");
             }
             return guardada;
         } catch (RemoteException e) {
@@ -201,8 +217,7 @@ public abstract class ControladorRemoto implements IControladorRemoto {
         }
     }
 
-    /** Se ejecuta en el hilo que corresponda a cada interfaz (lo decide alTerminar en las subclases). */
-    protected void resolverFinDePartida(Notificacion n) {
+    private void resolverFinDePartida(Notificacion n) {
         List<Ranking.Entrada> top;
         try {
             top = modelo.getTop5();
@@ -236,11 +251,11 @@ public abstract class ControladorRemoto implements IControladorRemoto {
 
     private boolean puedeActuarAhora(Notificacion n) {
         if (n != null && n.isPausada()) {
-            vista.mostrarMensaje("⏸ La partida está en pausa.");
+            vista.mostrarMensaje("La partida está en pausa.");
             return false;
         }
         if (!esMiTurno(n)) {
-            vista.mostrarMensaje("❌ Todavía no es tu turno.");
+            vista.mostrarMensaje("Error: todavía no es tu turno.");
             return false;
         }
         return true;
@@ -252,14 +267,72 @@ public abstract class ControladorRemoto implements IControladorRemoto {
     }
 
     private void errorDeConexion(RemoteException e) {
-        e.printStackTrace();
-        vista.mostrarMensaje("❌ Error de comunicación con el servidor: " + e.getMessage());
+        LOG.log(Level.WARNING, "Error de comunicación con el servidor", e);
+        vista.mostrarMensaje("Error: no hay comunicación con el servidor: " + e.getMessage());
     }
 
     // ============================ LO QUE DIFIERE ENTRE INTERFACES ============================
 
-    protected abstract void mostrarEstado(Notificacion n);
-    protected abstract void turnoDeJugada(Notificacion n);
-    protected abstract void turnoDePalo();
-    protected abstract void alTerminar(Notificacion n);
+    /** La gráfica redibuja todo; la consola imprime el estado solo cuando es tu turno. */
+    private void mostrarEstado(Notificacion n) {
+        if (grafica == null) return;
+        grafica.mostrarCartaSuperior(n.getCartaSuperior(), n.getPaloActivo());
+        grafica.mostrarJugadores(n.getCartasPorJugador(), n.getJugadorActual());
+        grafica.mostrarMano(nombre, getMano());
+    }
+
+    /** En la gráfica se juega clickeando; en la consola hay que preguntar. */
+    private void turnoDeJugada(Notificacion n) {
+        if (consola == null) return;
+        entrada.submit(() -> {
+            try {
+                pedirJugada(n);
+            } catch (RuntimeException e) {
+                LOG.log(Level.WARNING, "Error al pedir la jugada", e);
+            }
+        });
+    }
+
+    private void pedirJugada(Notificacion n) {
+        List<Carta> mano = getMano();
+        consola.mostrarMensaje(SEPARADOR);
+        consola.mostrarCartaSuperior(n.getCartaSuperior(), n.getPaloActivo());
+        consola.mostrarJugadores(n.getCartasPorJugador(), n.getJugadorActual());
+        consola.mostrarMano(nombre, mano);
+
+        while (true) {
+            int opcion = consola.pedirCartaEnRed(mano.size());
+            if (opcion == -1) {
+                if (guardar()) return;
+            } else if (opcion == 0) {
+                robar();
+                return;
+            } else if (jugarCarta(opcion - 1)) {
+                return;
+            }
+        }
+    }
+
+    private void turnoDePalo() {
+        if (consola != null) {
+            entrada.submit(() -> elegirPalo(consola.pedirNuevoPalo()));
+        } else {
+            // El callback llega por un hilo de RMI: el diálogo tiene que abrirse en el hilo de JavaFX
+            Platform.runLater(() -> elegirPalo(grafica.pedirNuevoPalo()));
+        }
+    }
+
+    private void alTerminar(Notificacion n) {
+        if (consola != null) {
+            entrada.submit(() -> {
+                try {
+                    resolverFinDePartida(n);
+                } catch (RuntimeException e) {
+                    LOG.log(Level.WARNING, "Error al resolver el fin de la partida", e);
+                }
+            });
+        } else {
+            Platform.runLater(() -> resolverFinDePartida(n));
+        }
+    }
 }

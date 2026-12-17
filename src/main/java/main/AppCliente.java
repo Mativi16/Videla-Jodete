@@ -1,8 +1,6 @@
 package main;
 
 import controlador.ControladorRemoto;
-import controlador.ControladorRemotoConsola;
-import controlador.ControladorRemotoFX;
 import red.DatosConexion;
 import vista.TipoInterfaz;
 import vista.VistaConsola;
@@ -44,7 +42,7 @@ public class AppCliente extends Application {
         vista.setTitle("Jodete - " + datos.getNombre());
         vista.setOnHidden(e -> salir());
 
-        ControladorRemotoFX nuevo = new ControladorRemotoFX(vista, datos.getNombre());
+        ControladorRemoto nuevo = new ControladorRemoto(vista, datos.getNombre());
         controlador = nuevo;
         try {
             conectar(nuevo, datos);
@@ -68,13 +66,13 @@ public class AppCliente extends Application {
 
     private void conectarConsola(VistaConsola vista) {
         DatosConexion datos = vista.pedirDatosConexion();
-        ControladorRemotoConsola nuevo = new ControladorRemotoConsola(vista, datos.getNombre());
+        ControladorRemoto nuevo = new ControladorRemoto(vista, datos.getNombre());
         controlador = nuevo;
         try {
             conectar(nuevo, datos);
             vista.mostrarMensaje("Conectado. Esperando a los demás jugadores...");
         } catch (Exception e) {
-            vista.mostrarMensaje("❌ No se pudo conectar: " + e.getMessage());
+            vista.mostrarMensaje("Error: no se pudo conectar. " + e.getMessage());
         }
     }
 

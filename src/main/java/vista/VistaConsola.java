@@ -45,7 +45,7 @@ public class VistaConsola extends Stage implements IVista {
     private final BlockingQueue<String> lineas = new LinkedBlockingQueue<>();
 
     public VistaConsola() {
-        Label titulo = new Label("🃏  JODETE  ·  Consola");
+        Label titulo = new Label("JODETE  ·  Consola");
         titulo.setMaxWidth(Double.MAX_VALUE);
         titulo.setStyle("-fx-background-color: " + BARRA + "; -fx-text-fill: " + DORADO + ";"
                 + "-fx-font-size: 18px; -fx-font-weight: bold; -fx-padding: 10 16 10 16;");
@@ -152,9 +152,9 @@ public class VistaConsola extends Stage implements IVista {
         String limpio = mensaje.trim();
         if (limpio.matches("-+")) {
             linea(mensaje, GRIS, false);                  // separadores
-        } else if (limpio.startsWith("❌")) {
+        } else if (limpio.startsWith("Error")) {
             linea(mensaje, ROJO, true);                   // errores
-        } else if (limpio.startsWith("🏆")) {
+        } else if (limpio.startsWith("¡GANÓ")) {
             linea(mensaje, DORADO, true);                 // victoria
         } else {
             linea(mensaje, TEXTO, false);
@@ -221,7 +221,7 @@ public class VistaConsola extends Stage implements IVista {
     @Override
     public OpcionFin preguntarFinDePartida(String ganador, boolean puedeContinuar, List<Ranking.Entrada> top) {
         linea("\n===========================================", DORADO, true);
-        linea("   🏆 ¡GANÓ " + ganador.toUpperCase() + "! 🏆", DORADO, true);
+        linea("   ¡GANÓ " + ganador.toUpperCase() + "!", DORADO, true);
         linea("===========================================", DORADO, true);
         mostrarRanking(top);
 

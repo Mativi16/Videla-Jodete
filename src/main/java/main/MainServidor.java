@@ -2,63 +2,66 @@ package main;
 
 import modelo.Juego;
 import persistencia.Repositorio;
+import vista.VistaMenu;
 import ar.edu.unlu.rmimvc.servidor.Servidor;
+import javafx.application.Platform;
 
-import java.rmi.RemoteException;
-import java.util.Scanner;
+import java.util.concurrent.CompletableFuture;
 
 public class MainServidor {
     public static void main(String[] args) {
-        Scanner sc = new Scanner(System.in);
         Repositorio repositorio = new Repositorio();
+        Platform.startup(() -> { });
+        Platform.setImplicitExit(false); // cerrar una ventana no apaga JavaFX por sí solo
 
-        System.out.print("IP de este equipo (127.0.0.1 si es una prueba local): ");
-        String ip = sc.nextLine().trim();
-        int puerto = pedirEntero(sc, "Puerto (1024-65535)", 1024, 65535);
+        VistaMenu.DatosServidor datos = enJavaFX(() -> pedirConfiguracion(repositorio));
+        if (datos == null) {
+            Platform.exit();
+            return;
+        }
 
         try {
-            Juego modelo = crearModelo(sc, repositorio);
-            new Servidor(ip, puerto).iniciar(modelo);
-            System.out.println("Servidor listo en " + ip + ":" + puerto + ".");
-        } catch (Exception e) {
-            System.out.println("No se pudo iniciar el servidor: " + e.getMessage());
-        }
-    }
-
-    /** Retoma la partida guardada si el usuario quiere; si no, arma una nueva. */
-    private static Juego crearModelo(Scanner sc, Repositorio repositorio) throws RemoteException {
-        if (repositorio.hayPartidaGuardada() && confirmar(sc, "Hay una partida guardada. ¿Querés retomarla?")) {
-            try {
-                Juego juego = repositorio.cargarPartida();
-                juego.restaurar(repositorio);
+            Juego modelo;
+            if (datos.retomar()) {
+                modelo = repositorio.cargarPartida();
+                modelo.restaurar(repositorio);
                 System.out.println("Partida cargada. Esperando que se reconecten: "
-                        + juego.getNombresParticipantes());
-                return juego;
-            } catch (IllegalStateException e) {
-                System.out.println("No se pudo cargar la partida guardada: " + e.getMessage());
+                        + modelo.getNombresParticipantes());
+            } else {
+                modelo = new Juego(datos.jugadores(), repositorio);
+                System.out.println("Esperando " + datos.jugadores() + " jugadores...");
             }
+            new Servidor(datos.ip(), datos.puerto()).iniciar(modelo);
+            System.out.println("Servidor listo en " + datos.ip() + ":" + datos.puerto() + ".");
+        } catch (Exception e) {
+            enJavaFX(() -> {
+                new VistaMenu().mostrarError("No se pudo iniciar el servidor: " + e.getMessage());
+                return null;
+            });
         }
-        int jugadores = pedirEntero(sc, "Cantidad de jugadores (2-5)", 2, 5);
-        System.out.println("Esperando " + jugadores + " jugadores...");
-        return new Juego(jugadores, repositorio);
+        Platform.exit();
     }
 
-    private static boolean confirmar(Scanner sc, String pregunta) {
-        System.out.print(pregunta + " (s/n): ");
-        String respuesta = sc.nextLine().trim().toLowerCase();
-        return respuesta.equals("s") || respuesta.equals("si");
+    /** Menú y formulario. @return null si se eligió salir. */
+    private static VistaMenu.DatosServidor pedirConfiguracion(Repositorio repositorio) {
+        VistaMenu menu = new VistaMenu();
+        while (menu.mostrarMenuServidor(() -> repositorio.cargarRanking().top())) {
+            VistaMenu.DatosServidor datos = menu.pedirDatosServidor(repositorio.hayPartidaGuardada());
+            if (datos != null) return datos;
+        }
+        return null;
     }
 
-    private static int pedirEntero(Scanner sc, String pregunta, int minimo, int maximo) {
-        while (true) {
-            System.out.print(pregunta + ": ");
+    /** Ejecuta la tarea en el hilo de JavaFX y espera el resultado. */
+    private static <T> T enJavaFX(java.util.function.Supplier<T> tarea) {
+        CompletableFuture<T> resultado = new CompletableFuture<>();
+        Platform.runLater(() -> {
             try {
-                int n = Integer.parseInt(sc.nextLine().trim());
-                if (n >= minimo && n <= maximo) return n;
-            } catch (NumberFormatException ignored) {
-                // se repite la pregunta
+                resultado.complete(tarea.get());
+            } catch (RuntimeException e) {
+                resultado.completeExceptionally(e);
             }
-            System.out.println("Valor inválido.");
-        }
+        });
+        return resultado.join();
     }
 }

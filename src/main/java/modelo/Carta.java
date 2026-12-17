@@ -17,18 +17,12 @@ public class Carta implements Serializable {
 
     public boolean esComodin() { return palo == Palo.COMODIN; }
 
-    public int getNumero() {
-        return numero;
-    }
-
-    public Palo getPalo() {
-        return palo;
-    }
+    public int getNumero() { return numero; }
+    public Palo getPalo() { return palo; }
+    public TipoEfecto getEfecto() { return efecto; }
 
     @Override
     public String toString() {
         return esComodin() ? "¡COMODÍN!" : numero + " de " + palo;
     }
-
-
 }

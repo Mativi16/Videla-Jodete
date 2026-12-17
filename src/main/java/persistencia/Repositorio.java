@@ -72,7 +72,7 @@ public class Repositorio {
         try (ObjectInputStream in = new ObjectInputStream(
                 new BufferedInputStream(Files.newInputStream(archivo)))) {
             return tipo.cast(in.readObject());
-        } catch (IOException | ClassNotFoundException e) {
+        } catch (IOException | ClassNotFoundException | LinkageError e) {
             throw new IllegalStateException("No se pudo leer " + archivo, e);
         }
     }
