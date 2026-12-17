@@ -1,0 +1,32 @@
+# Reglas del Juego “Jodete”
+**Alumno:** Matias Videla (196660)
+
+## Descripción general
+“Jodete” es un juego de cartas basado en la baraja española de 50 naipes. Pueden participar entre 2 y 5 jugadores, cada uno recibiendo 5 cartas al inicio de la partida. El juego se desarrolla siguiendo el orden establecido y los jugadores deben ir descartando cartas compatibles hasta quedarse sin cartas en la mano.
+
+## Objetivo
+Ser el primer jugador en quedarse sin cartas.
+
+## Reglas del juego
+
+### 1. Requerimientos:
+- Se utiliza una baraja española de 50 cartas.  
+- El jugador en turno debe descartar una carta que coincida en número o en palo con la carta anteriormente jugada.  
+- Si un jugador no puede jugar, debe tomar una carta del mazo.  
+- Si la carta tomada puede jugarse, puede descartarla en ese mismo turno.
+
+### 2. Cartas especiales
+- **2:** el jugador siguiente debe tomar 2 cartas del mazo.  
+- **4:** el jugador que la juega vuelve a jugar inmediatamente.  
+- **7:** también permite jugar nuevamente.  
+- **10:** permite cambiar el palo.  
+- **11:** saltea el turno del siguiente jugador.  
+- **12:** cambia el sentido del juego. En partidas de 2 jugadores, el 12 funciona como un bloqueo (equivalente a saltear el turno).  
+- **Comodín:** el jugador siguiente debe tomar 5 cartas del mazo.
+
+### 3. ¡JODETE!
+Cuando un jugador queda con una sola carta, debe anunciarlo diciendo “¡Jodete!”. Si no lo hace, recibe una penalización de 2 cartas.
+
+### 4. Fin del juego
+El juego termina cuando un jugador consigue descartarse completamente todas sus cartas, convirtiéndose en el ganador de la partida.
+
