@@ -51,44 +51,6 @@ Cuando a un jugador le queda una sola carta, debe anunciarlo. Si no lo hace, rec
 
 La partida termina cuando un jugador se descarta todas sus cartas. Ese jugador gana y suma una victoria en el ranking.
 
-## Requisitos
-
-- Java 24.
-- Maven (se incluye el wrapper `mvnw`).
-- JavaFX 21 y la librería `rmimvc`, que se obtienen como dependencias de Maven.
-
-## Cómo ejecutar
-
-Desde el IDE, ejecutá las clases `main` del proyecto.
-
-1. Servidor: ejecutá `MainServidor`.
-   - Elegí JUGAR e ingresá la IP del equipo, el puerto (por defecto `8888`) y la cantidad de jugadores.
-   - Si hay una partida guardada, podés marcar Retomar la partida guardada.
-2. Clientes: ejecutá `MainLauncherCliente` una vez por jugador.
-   - Elegí la interfaz (gráfica o consola) e ingresá tu nombre, la IP y el puerto del servidor, y tu IP y puerto local.
-
-Recomendaciones:
-
-- Si ejecutás varios clientes desde IntelliJ, activá Allow multiple instances en la configuración de ejecución.
-- Cada cliente necesita un puerto local distinto (por ejemplo `8001`, `8002`) y un nombre distinto.
-- Para jugar entre computadoras distintas, usá la IP de red de cada equipo (no `127.0.0.1`) y permití Java en el firewall de Windows.
-
-## Estructura del proyecto
-
-```
-src/main/java
-├── modelo         Reglas y estado del juego (Juego, Carta, Mazo, Jugador, Reglas...)
-├── persistencia   Guardado de partida y ranking (Repositorio)
-├── controlador    ControladorRemoto y Narrador
-├── vista          Interfaz gráfica, consola, menús y dibujo de cartas
-├── red            Datos de conexión
-└── main           Puntos de entrada del servidor y del cliente
-src/main/resources
-├── cartas         Imágenes de la baraja
-├── imagenes       Fondos del menú y de la mesa
-└── fuentes        Tipografías del juego
-```
-
 ## Archivos que genera el juego
 
 - `partida.sav`: partida guardada.
